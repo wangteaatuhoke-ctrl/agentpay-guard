@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentPay Guard — spending guard for AI agents on Stellar</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #FFF8E6; color: #14213D; }
+  main { max-width: 780px; margin: 0 auto; padding: 48px 20px 80px; }
+  h1 { font-size: 2.3rem; line-height: 1.12; margin-bottom: 8px; }
+  .sub { color: #3d4a6b; font-size: 1.1rem; line-height: 1.55; }
+  .card { background: #FFFFFF; border: 2px solid #14213D; border-radius: 18px; padding: 20px 22px; margin: 18px 0; box-shadow: 6px 6px 0 #FDDA24; }
+  code, pre { background: #FFF3C4; border-radius: 8px; }
+  code { padding: 2px 6px; }
+  pre { padding: 14px; overflow-x: auto; }
+  .ok { color: #007a33; font-weight: 700; } .no { color: #c62828; font-weight: 700; }
+  .scene { display: flex; gap: 14px; padding: 12px 0; border-bottom: 1px solid #e5ddc4; }
+  .scene:last-child { border-bottom: 0; }
+  .badge { flex: 0 0 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: #FDDA24; border: 2px solid #14213D; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { text-align: left; padding: 8px 6px; border-bottom: 1px solid #e5ddc4; }
+  label { display: block; margin: 10px 0 4px; color: #3d4a6b; }
+  input, select { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #14213D; background: #FFFFFF; color: #14213D; font-size: 1rem; box-sizing: border-box; }
+  #verdict { margin-top: 14px; font-size: 1.15rem; font-weight: 700; }
+  a { color: #0057b8; word-break: break-all; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Give your AI agent a budget,<br>not your keys.</h1>
+  <p class="sub"><strong>AgentPay Guard</strong> fences a classic Stellar account with native
+  multisig: agent weight&nbsp;1 + guard weight&nbsp;1, threshold&nbsp;2. The agent alone
+  <em>cannot</em> pay — the network rejects a single signature with
+  <code>tx_bad_auth</code>. Inside the owner's policy the guard co-signs; outside it,
+  the guard refuses and logs the rule that caused the refusal.
+  No contract to deploy.</p>
+  <p class="sub">Honest scope of this build: the demo holds both keys in one
+  process and the guard API only evaluates (it holds no key and does not
+  co-sign). The separated co-signer deployment is the next step, not built yet.</p>
+
+  <div class="card">
+    <h2>Six scenes, one command</h2>
+    <pre>npm ci &amp;&amp; npm run demo</pre>
+    <div class="scene"><div class="badge">0</div><div><span class="no">Agent signs alone → rejected by the network (<code>tx_bad_auth</code>).</span><br>Weight 1 &lt; threshold 2. The demo decodes the network result and only counts this scene as proven when the code is exactly <code>tx_bad_auth</code>.</div></div>
+    <div class="scene"><div class="badge">A</div><div><span class="ok">Pay supplier 2.5 XLM → guard co-signs → paid on testnet.</span><br>Proof: <a href="https://stellar.expert/explorer/testnet/tx/f280f4b0ec8534350ab9f4dafeac0be3a2cee685252534ad4574e15b9bece561">f280f4b0ec8534350ab9f4dafeac0be3a2cee685252534ad4574e15b9bece561</a></div></div>
+    <div class="scene"><div class="badge">B</div><div><span class="no">Pay 10 XLM → guard refuses.</span><br>Over the 5 XLM per-transaction limit. No transaction is submitted.</div></div>
+    <div class="scene"><div class="badge">C</div><div><span class="no">Pay a stranger → guard refuses.</span><br>Not on the allowlist. Logged with the rule.</div></div>
+    <div class="scene"><div class="badge">D</div><div><span class="ok">Guard restarts, reloads state (2.5 XLM spent, remembered), pays 5 XLM → paid.</span><br>Total spent: 7.5 / 12 XLM. Proof: <a href="https://stellar.expert/explorer/testnet/tx/1bcc29ca6cd9dd85c1f5f482ba796907c66aa46d7a29bc965b6c2b5f2e12d41e">1bcc29ca6cd9dd85c1f5f482ba796907c66aa46d7a29bc965b6c2b5f2e12d41e</a></div></div>
+    <div class="scene"><div class="badge">E</div><div><span class="no">Split payment 5 XLM again → guard refuses.</span><br>7.5 + 5 breaks the 12 XLM daily cap (UTC calendar day). Restarts do not reset it.</div></div>
+  </div>
+
+  <div class="card">
+    <h2>Try the policy (simulation)</h2>
+    <p class="sub">Local simulation of the same rules as the demo: max 5 XLM per
+    payment, 12 XLM per UTC calendar day, supplier only, 7-day validity.
+    Nothing here touches Stellar; an approved simulation is not a payment.</p>
+    <label for="amount">Amount (XLM)</label>
+    <input id="amount" type="text" inputmode="decimal" value="2.5">
+    <label for="payee">Payee</label>
+    <select id="payee">
+      <option value="supplier">Supplier (allowlisted)</option>
+      <option value="stranger">Stranger (not allowlisted)</option>
+    </select>
+    <label for="spent">Already spent today, UTC (XLM)</label>
+    <input id="spent" type="text" inputmode="decimal" value="0">
+    <label for="validity">Policy validity</label>
+    <select id="validity">
+      <option value="valid">Inside the 7-day window</option>
+      <option value="expired">Expired</option>
+    </select>
+    <div id="verdict"></div>
+  </div>
+
+  <div class="card">
+    <h2>Who it is for</h2>
+    <p class="sub">A small shop owner whose AI agent pays suppliers and paid APIs.
+    Without a guard, a confused or hijacked agent can drain its wallet in one
+    transaction. With AgentPay Guard the owner sets the caps, the payees, and
+    the expiry in the guard's policy; in a separated deployment the agent
+    cannot edit that policy, because it never holds the guard key.</p>
+    <table>
+      <tr><th>Rule</th><th>Demo value</th></tr>
+      <tr><td>Per-transaction limit</td><td>5 XLM</td></tr>
+      <tr><td>Daily limit</td><td>12 XLM per UTC calendar day</td></tr>
+      <tr><td>Allowlist</td><td>supplier only</td></tr>
+      <tr><td>Validity</td><td>7 days</td></tr>
+      <tr><td>Asset</td><td>native XLM only; payee must be an existing funded account</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Honest limits</h2>
+    <p class="sub">In this version the guard is a single co-signer: the
+    two-signature threshold is enforced by Stellar, the policy by the guard,
+    off-chain. Daily spend persists in a local state file across restarts;
+    that file is only as trustworthy as the guard's machine, and one guard
+    process must own it. If the guard is down, the agent cannot pay — it
+    fails closed, on purpose. If the guard key is lost permanently, funds
+    stay locked: keep an offline backup or add an owner recovery signer
+    before using real funds. Soroban smart accounts can enforce policy
+    on-chain; that is the roadmap, not this build. Testnet only, not audited.</p>
+  </div>
+</main>
+<script>
+  // Stroop-exact integer math, mirroring src/policy.js (no float limits).
+  function toStroops(s) {
+    const m = /^(\d+)(?:\.(\d{1,7}))?$/.exec(String(s).trim());
+    if (!m) return null;
+    return BigInt(m[1]) * 10000000n + BigInt((m[2] || "").padEnd(7, "0"));
+  }
+  const amount = document.getElementById("amount");
+  const payee = document.getElementById("payee");
+  const spent = document.getElementById("spent");
+  const validity = document.getElementById("validity");
+  const verdict = document.getElementById("verdict");
+  function check() {
+    const a = toStroops(amount.value), s = toStroops(spent.value);
+    let text, cls;
+    if (a === null || s === null || a <= 0n) { text = "REFUSED (simulation) — amount must be a positive XLM value"; cls = "no"; }
+    else if (validity.value !== "valid") { text = "REFUSED (simulation) — policy expired"; cls = "no"; }
+    else if (payee.value !== "supplier") { text = "REFUSED (simulation) — destination not in allowlist. No transaction would be submitted."; cls = "no"; }
+    else if (a > 50000000n) { text = "REFUSED (simulation) — exceeds per-transaction limit 5 XLM."; cls = "no"; }
+    else if (s + a > 120000000n) { text = "REFUSED (simulation) — exceeds daily limit 12 XLM (UTC calendar day)."; cls = "no"; }
+    else { text = "APPROVED (simulation) — fits the policy. In the demo the guard would co-sign; this page settles nothing."; cls = "ok"; }
+    verdict.textContent = text;
+    verdict.className = cls;
+  }
+  for (const el of [amount, payee, spent, validity]) el.addEventListener("input", check);
+  check();
+</script>
+</body>
+</html>
